@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chukan</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">chukan</div>
+  <nav class="tabs" aria-label="画面の切り替え">
+    <button id="tab-me" class="tab" aria-pressed="true">マイタスク</button>
+    <button id="tab-team" class="tab" aria-pressed="false" hidden>チーム</button>
+  </nav>
+  <div class="top-right">
+    <span id="who" class="muted"></span>
+    <button id="dm-toggle" class="btn">DM</button>
+  </div>
+</header>
+<div id="demo-bar" class="demo-bar" hidden></div>
+<div class="layout">
+  <main id="main" class="main" aria-live="polite"></main>
+  <aside id="dm" class="dm" aria-label="chukan との DM"></aside>
+</div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
