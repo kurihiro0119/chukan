@@ -2,18 +2,19 @@
  * HTTP の入口。常に待ち受けるのは AI を使わない処理だけ:
  * Linear の Webhook、Slack のボタンとイベント、Web 画面の API。
  */
+import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { dispatch, handleText } from './actions.ts';
 import type { FakeLinear } from './adapters/linear-fake.ts';
-import { googleAuthorizeUrl, googleExchangeCode } from './adapters/google.ts';
+import { emailFromIdToken, googleAuthorizeUrl, googleExchangeCode, googleLoginExchange, googleLoginUrl } from './adapters/google.ts';
 import { verifyLinearSignature } from './adapters/linear.ts';
 import { fetchSlackMessage, slackAuthorizeUrl, slackExchangeCode, verifySlackSignature, type SlackChat } from './adapters/slack.ts';
 import { boardView } from './board.ts';
 import { encrypt, signToken, verifyToken } from './crypto.ts';
 import { teamView } from './dashboard.ts';
-import { update } from './db.ts';
+import { get, update } from './db.ts';
 import { detectJob, ingestRaw, ingestSlackEvent, processRaw, type SlackEnvelope } from './detect.ts';
 import { UserError, evening, morning, moveCard } from './flows.ts';
 import { getMember, listMembers, memberBy, notify, resolveMessage } from './ledger.ts';
@@ -75,7 +76,7 @@ export function createApp(ctx: Ctx, deps: ServerDeps = {}): Server {
   }
   function requireMember(req: IncomingMessage): Member {
     const m = currentMember(req);
-    if (!m) throw new HttpError(401, 'ログインが必要です。Slack の DM にあるリンクから開いてください。');
+    if (!m) throw new HttpError(401, cfg.allowedDomain ? 'ログインが必要です。' : 'ログインが必要です。Slack の DM にあるリンクから開いてください。');
     return m;
   }
   async function jsonBody<T>(req: IncomingMessage): Promise<T> {
@@ -152,7 +153,46 @@ export function createApp(ctx: Ctx, deps: ServerDeps = {}): Server {
 
     /* ----- ログイン ----- */
 
+    if (cfg.allowedDomain && method === 'GET' && path === '/auth/login') {
+      const nonce = randomBytes(16).toString('hex');
+      const state = signToken(cfg.secret, { n: nonce }, 600, nowMs());
+      res.writeHead(302, {
+        location: googleLoginUrl(cfg.googleClientId!, `${cfg.baseUrl}/auth/login/callback`, state, nonce, cfg.allowedDomain),
+        // このブラウザが始めたログインであることを戻りで確かめる
+        'set-cookie': `chukan_o=${nonce}; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=600${secure}`,
+      });
+      res.end();
+      return;
+    }
+    if (cfg.allowedDomain && method === 'GET' && path === '/auth/login/callback') {
+      const state = verifyToken<{ n: string }>(cfg.secret, url.searchParams.get('state') ?? undefined, nowMs());
+      const code = url.searchParams.get('code');
+      if (!state || !code || state.n !== cookie(req, 'chukan_o')) throw new HttpError(400, 'ログインを確認できませんでした。もう一度お試しください。');
+      const idToken = await googleLoginExchange(cfg.googleClientId!, cfg.googleClientSecret!, code, `${cfg.baseUrl}/auth/login/callback`);
+      let email: string;
+      try {
+        email = emailFromIdToken(idToken, { clientId: cfg.googleClientId!, domain: cfg.allowedDomain, nonce: state.n, nowMs: nowMs() });
+      } catch (e) {
+        throw new HttpError(403, (e as Error).message);
+      }
+      const m = get<Member>(ctx.db, 'SELECT * FROM members WHERE lower(email)=? AND active=1', email);
+      if (!m) throw new HttpError(403, `${email} は chukan のメンバーに登録されていません。管理者に登録を依頼してください。`);
+      res.writeHead(302, { location: '/', 'set-cookie': [sessionCookie(m), `chukan_o=; Path=/auth; Max-Age=0${secure}`] });
+      res.end();
+      return;
+    }
+    if (method === 'GET' && path === '/logout') {
+      res.writeHead(302, { location: '/', 'set-cookie': `chukan_s=; Path=/; HttpOnly; Max-Age=0${secure}` });
+      res.end();
+      return;
+    }
     if (method === 'GET' && path === '/login') {
+      // ドメイン限定のログインを使うときは、DM のリンクでは入れない
+      if (cfg.allowedDomain) {
+        res.writeHead(302, { location: '/auth/login' });
+        res.end();
+        return;
+      }
       const t = verifyToken<{ m: string }>(cfg.secret, url.searchParams.get('t') ?? undefined, nowMs());
       const m = t ? getMember(ctx, t.m) : undefined;
       if (!m?.active) throw new HttpError(401, 'リンクの期限が切れています。Slack で「ボード」と送ると新しいリンクが届きます。');
@@ -288,7 +328,7 @@ export function createApp(ctx: Ctx, deps: ServerDeps = {}): Server {
   return createServer((req, res) => {
     route(req, res).catch((e: unknown) => {
       if (res.headersSent) return ctx.log('応答後のエラー', e);
-      if (e instanceof HttpError) return send(res, e.status, { error: e.message });
+      if (e instanceof HttpError) return send(res, e.status, { error: e.message, ...(e.status === 401 && cfg.allowedDomain ? { login: '/auth/login' } : {}) });
       if (e instanceof UserError) return send(res, 400, { error: e.message });
       ctx.log(`${req.method} ${req.url} でエラー`, e);
       send(res, 500, { error: 'サーバーでエラーが起きました' });

@@ -23,6 +23,7 @@ const state = { tab: 'me', board: null, team: null, dragging: false, busy: false
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const json = await res.json().catch(() => ({}));
+  if (res.status === 401 && json.login) location.href = json.login;
   if (!res.ok) throw new Error(json.error ?? `エラー (${res.status})`);
   return json;
 }

@@ -121,6 +121,8 @@ function staleNotice(ctx: Ctx, member: Member): DmBlock[] {
 }
 
 export function boardLink(ctx: Ctx, member: Member): string {
+  // ドメイン限定のログインを使うときは、リンクだけでは入れないようにする
+  if (ctx.cfg.allowedDomain) return ctx.cfg.baseUrl;
   return `${ctx.cfg.baseUrl}/login?t=${signToken(ctx.cfg.secret, { m: member.id }, 12 * 3600, ctx.now().getTime())}`;
 }
 

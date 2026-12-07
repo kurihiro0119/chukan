@@ -21,7 +21,10 @@ const log = (msg: string, extra?: unknown): void => {
 /* メンバーの登録: node src/main.ts member add <名前> <メール> [admin] [タイムゾーン] */
 if (process.argv[2] === 'member') {
   const [, , , op, name, email, role, tz] = process.argv;
-  if (op === 'add' && name && email) {
+  if (op === 'add' && name && email && cfg.allowedDomain && !email.toLowerCase().endsWith('@' + cfg.allowedDomain)) {
+    console.error(`${email} は ${cfg.allowedDomain} のアドレスではありません。`);
+    process.exit(1);
+  } else if (op === 'add' && name && email) {
     insert(db, 'members', { id: email.split('@')[0]!.toLowerCase(), name, email, role: role === 'admin' ? 'admin' : 'member', tz: tz ?? 'Asia/Tokyo' });
     console.log(`登録しました: ${name} <${email}>`);
   } else if (op === 'list') {
