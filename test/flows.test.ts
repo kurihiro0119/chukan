@@ -178,6 +178,25 @@ test('定期実行: 朝・夕は1日1回ずつ、週末は動かない', async (
   assert.equal(w.sent.length, n);
 });
 
+test('定期実行: 昼過ぎまで止まっていても、起きた時点で朝の計画を1回出す', async () => {
+  const w = world();
+  seed(w);
+  w.clock.now = new Date('2026-12-07T05:00:00Z'); // 14:00。朝は動いていなかった
+  await tick(w.ctx);
+  await tick(w.ctx);
+  assert.equal(w.sent.filter((s) => s.dm.kind === 'morning').length, 2);
+  assert.equal(w.sent.filter((s) => s.dm.kind === 'evening').length, 0);
+
+  const late = world();
+  seed(late);
+  late.clock.now = new Date('2026-12-07T08:00:00Z'); // 17:00。夕方の確認の直前には出さない
+  await tick(late.ctx);
+  assert.equal(late.sent.filter((s) => s.dm.kind === 'morning').length, 0);
+  late.clock.now = new Date('2026-12-07T13:00:00Z'); // 22:00。夕方の確認は遅れても出す
+  await tick(late.ctx);
+  assert.equal(late.sent.filter((s) => s.dm.kind === 'evening').length, 2);
+});
+
 test('プライバシー: ダッシュボードは件数と Linear のチケットだけ。Slack 由来の題名は出さない', async () => {
   const w = world();
   seed(w);

@@ -19,9 +19,10 @@ export async function tick(ctx: Ctx): Promise<void> {
     const morningMin = toMin(ctx.cfg.morningAt);
     const eveningMin = toMin(ctx.cfg.eveningAt);
     try {
-      // 起動が遅れても、その日のうちなら1回だけ追いかけて実行する(朝は昼まで)
-      if (min >= morningMin && min < morningMin + 180 && claimJob(ctx, member.id, 'morning', date)) await morning(ctx, member);
-      if (min >= eveningMin && min < eveningMin + 180 && claimJob(ctx, member.id, 'evening', date)) await evening(ctx, member);
+      // 止まっていても(手元のマシンが寝ていた等)、その日のうちなら1回だけ追いかけて実行する。
+      // 朝の計画は夕方の確認の1時間前まで、夕方の確認はその日の終わりまで
+      if (min >= morningMin && min < eveningMin - 60 && claimJob(ctx, member.id, 'morning', date)) await morning(ctx, member);
+      if (min >= eveningMin && claimJob(ctx, member.id, 'evening', date)) await evening(ctx, member);
       if (min >= morningMin && min <= eveningMin) {
         const slot = `${date}#${Math.floor((min - morningMin) / ctx.cfg.detectEveryMin)}`;
         if (claimJob(ctx, member.id, 'detect', slot)) await detectJob(ctx, member);

@@ -62,8 +62,53 @@ npm test
      Interactivity を `<BASE_URL>/slack/interactions`、Events を `<BASE_URL>/slack/events` に向ける(`message.im`、依頼検出を使うなら `message.channels` `message.groups` `message.mpim` `reaction_added` をユーザー側で購読)。
      依頼検出を使う場合は OAuth の戻り先に `<BASE_URL>/auth/slack/callback` を登録する
    - **Google**(任意): OAuth クライアントの戻り先に `<BASE_URL>/auth/google/callback` を登録する
+   - **ログインを自社ドメインに限る**(任意): `ALLOWED_DOMAIN=example.com` を設定し、同じ OAuth クライアントの戻り先に `<BASE_URL>/auth/login/callback` も登録する。その Google Workspace のアカウントで、かつ `member add` で登録済みの人だけが入れる。DM のリンクでのログインは無効になる
    - **Claude**: `ant auth login` か `ANTHROPIC_API_KEY`。なくても定型文とルールで動く
 
 Slack・Gmail の読み取りは、各メンバーがマイタスク画面の下部から自分で許可する。
+
+## 手元のマシンで動かす
+
+まず1人で試すなら、サーバーを借りずに自分のマシンで動かせる。データはマシンの中の `data/chukan.db` だけに残る。
+
+1. 上の「本物につなぐ」の 1〜2 を済ませる(1人なら自分だけを `admin` で登録する)
+2. Slack と Linear からの通知を受けるために、外から届く URL を作る。[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) なら無料
+
+   ```bash
+   brew install cloudflared
+   ```
+
+   - **とりあえず試す**: 下のコマンドで `https://<ランダム>.trycloudflare.com` が出る。起動のたびに URL が変わるので、そのつど Slack・Linear の設定を直す
+
+     ```bash
+     cloudflared tunnel --url http://localhost:8787
+     ```
+
+   - **使い続ける**: Cloudflare に置いたドメインがあれば、URL を固定できる
+
+     ```bash
+     cloudflared tunnel login
+     ```
+
+     ```bash
+     cloudflared tunnel create chukan
+     ```
+
+     ```bash
+     cloudflared tunnel route dns chukan chukan.example.com
+     ```
+
+     ```bash
+     cloudflared tunnel run --url http://localhost:8787 chukan
+     ```
+
+3. `.env` の `BASE_URL` をその URL にして、`npm start`
+4. Slack・Linear 側の URL(上の 4)を、その URL に向ける
+
+気をつけること:
+
+- この URL は誰でも開ける。画面はログインで、通知の受け口は署名で守るので、`LINEAR_WEBHOOK_SECRET` と `SLACK_SIGNING_SECRET` は必ず入れる(未設定の受け口は通知を拒否する)
+- マシンが寝ている間は DM も同期も止まる。起きた時点で、その日の朝の計画(夕方の確認の1時間前まで)と夕方の確認を1回ずつ追いかけて出す。寝ている間の Linear の変更は通知を受け取れないので、次に計画を立てるとき(朝の計画・立て直し)にまとめて取り込む
+- AI の利用料を抑えるなら `.env` で `CHUKAN_MODEL` を軽いモデルにするか、`CHUKAN_LLM=off`(定型文とルールだけ)にする
 
 技術構成と実装上の判断は [設計](docs/design.md) の 9章を参照。
